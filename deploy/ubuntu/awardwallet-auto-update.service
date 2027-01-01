@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply reviewed AwardWallet MCP updates
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/awardwallet-deploy/config
+ExecStart=%h/.local/bin/awardwallet-auto-update
+TimeoutStartSec=20min
+UMask=0077

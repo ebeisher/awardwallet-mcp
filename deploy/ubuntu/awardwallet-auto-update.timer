@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for approved AwardWallet MCP updates
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+Unit=awardwallet-auto-update.service
+
+[Install]
+WantedBy=timers.target
