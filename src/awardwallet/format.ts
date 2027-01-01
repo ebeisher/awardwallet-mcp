@@ -78,6 +78,35 @@ function propertyValue(props: AccountProperty[] | undefined, kind: number): stri
   return present(props?.find((p) => p.kind === kind)?.value);
 }
 
+/** The Hyatt login accepts a member number or a username. Recognize only the
+ * membership-number forms observed from that provider, not arbitrary usernames.
+ * AwardWallet can return a conflicting scraped kind-1 property alongside the
+ * account-specific login. Prefer an identifiable Hyatt member login and retain
+ * the raw property in details for diagnosis; never silently conflate the two.
+ */
+function accountNumberFields(account: Account) {
+  const property = propertyValue(account.properties, 1);
+  const login = present(account.login);
+  const isHyattMemberLogin = account.code === "goldpassport" &&
+    login !== undefined && /^(?:[A-Z][0-9]{8}|[0-9]{9})[A-Z]$/i.test(login.trim());
+  if (isHyattMemberLogin) {
+    const number = login!.trim();
+    const conflict = property !== undefined && property.trim().toUpperCase() !== number.toUpperCase();
+    return {
+      accountNumber: number,
+      accountNumberSource: "login" as const,
+      accountNumberWarning: conflict
+        ? "AwardWallet returned a conflicting tracked membership number; using the membership-shaped Hyatt login. Verify with the provider if needed."
+        : undefined,
+    };
+  }
+  return {
+    accountNumber: property ?? login,
+    accountNumberSource: property ? "property" as const : login ? "login" as const : undefined,
+    accountNumberWarning: undefined,
+  };
+}
+
 function hidden(account: { balanceRaw?: number | null; balance?: string }): boolean {
   return account.balanceRaw === null || account.balanceRaw === undefined;
 }
@@ -153,6 +182,8 @@ export interface AccountRow {
   programCode: string;
   kind: string;
   accountNumber?: string;
+  accountNumberSource?: "login" | "property";
+  accountNumberWarning?: string;
   balance: string | null;
   balanceRaw: number | null;
   eliteStatus?: string;
@@ -175,7 +206,7 @@ export function summarizeAccount(account: Account, holder: Holder): AccountRow {
     program: account.displayName,
     programCode: account.code,
     kind: account.kind,
-    accountNumber: propertyValue(account.properties, 1) ?? present(account.login),
+    ...accountNumberFields(account),
     balance: hidden(account) ? null : account.balance,
     balanceRaw: account.balanceRaw ?? null,
     eliteStatus: propertyValue(account.properties, 3),
@@ -272,6 +303,7 @@ export function accountDetails(account: Account, holder: Holder | undefined, his
     programCode: account.code,
     kind: account.kind,
     login: present(account.login),
+    ...accountNumberFields(account),
     balance: hidden(account) ? null : account.balance,
     balanceRaw: account.balanceRaw ?? null,
     lastChange: present(account.lastDetectedChange),
