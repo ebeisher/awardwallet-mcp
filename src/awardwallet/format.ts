@@ -57,8 +57,11 @@ export interface Holder {
   name: string;
 }
 
-const present = (value: string | null | undefined): string | undefined =>
-  value && value !== "n/a" && value.trim() !== "" ? value : undefined;
+// Some Account Access API records contain JSON numbers where the schema says string.
+const present = (value: unknown): string | undefined => {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return typeof value === "string" && value !== "n/a" && value.trim() !== "" ? value : undefined;
+};
 
 /** YYYY-MM-DD of `date` in the local time zone (the user's "today", not UTC's). */
 export function localDate(date = new Date()): string {
