@@ -103,6 +103,29 @@ function accountNumberFields(account: Account) {
         : undefined,
     };
   }
+  // An 11-digit pre-merger MileagePlus number can still appear as a login.
+  // It is not a verified current eight-character membership ID.
+  if (account.code === "mileageplus" && /^\d{11}$/.test((property ?? login ?? "").trim())) {
+    if (login && /^[A-Z0-9]{8}$/i.test(login.trim()) && /[A-Z]/i.test(login) && /\d/.test(login)) {
+      return {
+        accountNumber: login.trim(),
+        accountNumberSource: "login" as const,
+        accountNumberWarning: "AwardWallet returned a legacy 11-digit MileagePlus property; using the eight-character login. Verify with United if needed.",
+      };
+    }
+    return {
+      accountNumber: undefined,
+      accountNumberSource: undefined,
+      accountNumberWarning: "AwardWallet returned a legacy 11-digit United identifier, not a verified current MileagePlus number. Verify the current number with United.",
+    };
+  }
+  if (!property && login?.includes("@")) {
+    return {
+      accountNumber: undefined,
+      accountNumberSource: undefined,
+      accountNumberWarning: "AwardWallet supplied an email login but no tracked membership number.",
+    };
+  }
   return {
     accountNumber: property ?? login,
     accountNumberSource: property ? "property" as const : login ? "login" as const : undefined,
@@ -200,6 +223,24 @@ export interface AccountRow {
   /** Everything dated that expires on this account: points, certificates/sub-accounts, elite status. */
   expirations?: Expiration[];
   sharedBy: Holder;
+}
+
+/** Flag identical selected membership numbers across distinct owners; do not guess
+ * which account is correct or disclose another owner's number in the warning.
+ * Some shared accounts may be intentional, so preserve the values and warn.
+ */
+export function duplicateAccountNumberWarning(
+  row: Pick<AccountRow, "accountId" | "owner" | "programCode" | "accountNumber">,
+  peers: readonly Pick<AccountRow, "accountId" | "owner" | "programCode" | "accountNumber">[],
+): string | undefined {
+  const number = row.accountNumber?.trim().toUpperCase();
+  const owner = row.owner?.trim().toLowerCase();
+  if (!number || !owner) return undefined;
+  const conflict = peers.some((other) => other.accountId !== row.accountId &&
+    other.programCode === row.programCode &&
+    Boolean(other.owner?.trim()) && other.owner.trim().toLowerCase() !== owner &&
+    other.accountNumber?.trim().toUpperCase() === number);
+  return conflict ? "The same membership number is reported for another owner in this loyalty program. Verify ownership and the current number before using it." : undefined;
 }
 
 export function summarizeAccount(account: Account, holder: Holder): AccountRow {
