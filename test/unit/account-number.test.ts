@@ -46,4 +46,17 @@ describe("loyalty membership number selection", () => {
     const a = account({ code: "delta", login: "example_user", properties: [{ name: "SkyMiles #", kind: 1, value: "1234567890" }] });
     expect(summarizeAccount(a, holder)).toMatchObject({ accountNumber: "1234567890", accountNumberSource: "property" });
   });
+  it("handles numeric logins returned by the API without breaking a whole account list", () => {
+    const rawLogin = 123456789 as unknown as string;
+    const a = account({ code: "delta", login: rawLogin, properties: [{ name: "SkyMiles #", kind: 1, value: "9876543210" }] });
+    expect(summarizeAccount(a, holder)).toMatchObject({ accountNumber: "9876543210", accountNumberSource: "property" });
+    expect(accountDetails(a, holder, 0, 0)).toMatchObject({ login: "123456789", accountNumber: "9876543210" });
+    expect(summarizeAccount({ ...a, properties: [] }, holder)).toMatchObject({ accountNumber: "123456789", accountNumberSource: "login" });
+  });
+
+  it("handles numeric properties and ignores malformed login objects", () => {
+    const a = account({ code: "delta", login: {} as unknown as string, properties: [{ name: "SkyMiles #", kind: 1, value: 123456789 as unknown as string }] });
+    expect(summarizeAccount(a, holder)).toMatchObject({ accountNumber: "123456789", accountNumberSource: "property" });
+    expect(summarizeAccount({ ...a, properties: [] }, holder).accountNumber).toBeUndefined();
+  });
 });
