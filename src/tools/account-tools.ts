@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AccountAccessService } from "../awardwallet/access.js";
 import { API_DOCS, API_NAMES, type AwardWalletClient } from "../awardwallet/client.js";
-import { accountDetails, type AccountRow, localDate, PROVIDER_KINDS, summarizeAccount, summarizeItinerary, summarizeProvider } from "../awardwallet/format.js";
+import { accountDetails, type AccountRow, duplicateAccountNumberWarning, localDate, PROVIDER_KINDS, summarizeAccount, summarizeItinerary, summarizeProvider } from "../awardwallet/format.js";
 import type { Itinerary } from "../awardwallet/types.js";
 import type { ApiId } from "../catalog/types.js";
 import { ACCOUNT_ACCESS_LEVELS, type AppConfig, TRIP_ACCESS_LEVELS } from "../config.js";
@@ -159,6 +159,11 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext): void 
           extra.signal,
         );
         const all: AccountRow[] = groups.flatMap((g) => g.accounts.map((a) => summarizeAccount(a, g.holder)));
+        // Check all loaded accounts before filtering by owner, program or limit.
+        for (const row of all) {
+          const duplicate = duplicateAccountNumberWarning(row, all);
+          if (duplicate) row.accountNumberWarning = [row.accountNumberWarning, duplicate].filter(Boolean).join(" ");
+        }
         const needle = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
         let rows = all;
         if (args.owner) rows = rows.filter((r) => r.owner?.toLowerCase().includes(args.owner!.toLowerCase()));
@@ -244,7 +249,22 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext): void 
     async ({ accountId, historyLimit, historyOffset }, extra) =>
       guard(async () => {
         const { account, holder } = await service.account(accountId, extra.signal);
-        return ok(accountDetails(account, holder, historyOffset, historyLimit));
+        const details = accountDetails(account, holder, historyOffset, historyLimit);
+        // Best-effort duplicate detection among accounts shared by this holder.
+        // Do not lose a successful detail response if cross-checking is unavailable.
+        if (holder && details.accountNumber) {
+          try {
+            const group = holder.type === "connectedUser"
+              ? await service.connectedUser(holder.id, extra.signal)
+              : await service.member(holder.id, extra.signal);
+            const peers = (group.accounts ?? []).map((a) => summarizeAccount(a, holder));
+            const duplicate = duplicateAccountNumberWarning(details, peers);
+            if (duplicate) details.accountNumberWarning = [details.accountNumberWarning, duplicate].filter(Boolean).join(" ");
+          } catch {
+            // The individual account remains useful without the sibling check.
+          }
+        }
+        return ok(details);
       }),
   );
 
