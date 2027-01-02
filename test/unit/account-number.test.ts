@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountDetails, summarizeAccount } from "../../src/awardwallet/format.js";
+import { accountDetails, duplicateAccountNumberWarning, summarizeAccount } from "../../src/awardwallet/format.js";
 import type { Account } from "../../src/awardwallet/types.js";
 
 const holder = { type: "connectedUser" as const, id: 1, name: "Example User" };
@@ -58,5 +58,37 @@ describe("loyalty membership number selection", () => {
     const a = account({ code: "delta", login: {} as unknown as string, properties: [{ name: "SkyMiles #", kind: 1, value: 123456789 as unknown as string }] });
     expect(summarizeAccount(a, holder)).toMatchObject({ accountNumber: "123456789", accountNumberSource: "property" });
     expect(summarizeAccount({ ...a, properties: [] }, holder).accountNumber).toBeUndefined();
+  });
+  it("does not present a legacy United login as a current membership number", () => {
+    const a = account({ code: "mileageplus", login: "01234567890" });
+    const summary = summarizeAccount(a, holder);
+    const detail = accountDetails(a, holder, 0, 0);
+    expect(summary.accountNumber).toBeUndefined();
+    expect(detail.accountNumber).toBeUndefined();
+    expect(detail.login).toBe("01234567890");
+    expect(summary.accountNumberWarning).toMatch(/legacy 11-digit United/);
+  });
+
+  it("keeps a current United property or an eight-character login", () => {
+    const a = account({ code: "mileageplus", login: "01234567890", properties: [{ name: "Account number", kind: 1, value: "AB123456" }] });
+    expect(summarizeAccount(a, holder)).toMatchObject({ accountNumber: "AB123456", accountNumberSource: "property" });
+    expect(summarizeAccount({ ...a, login: "CD987654", properties: [] }, holder)).toMatchObject({ accountNumber: "CD987654", accountNumberSource: "login" });
+    expect(summarizeAccount({ ...a, login: "CD987654", properties: [{ name: "Account number", kind: 1, value: "01234567890" }] }, holder)).toMatchObject({ accountNumber: "CD987654", accountNumberSource: "login", accountNumberWarning: expect.stringContaining("legacy") });
+  });
+
+  it("does not label an email login as a membership number when no property exists", () => {
+    const a = account({ code: "british", login: "traveler@example.com" });
+    expect(summarizeAccount(a, holder).accountNumber).toBeUndefined();
+    expect(summarizeAccount(a, holder).accountNumberWarning).toMatch(/email login/);
+    expect(accountDetails(a, holder, 0, 0).login).toBe("traveler@example.com");
+  });
+
+  it("flags same-program duplicate numbers for distinct owners, not different programs or repeated records", () => {
+    const a = summarizeAccount(account({ accountId: 1, code: "british", owner: "Example One", login: "one@example.com", properties: [{ name: "Membership no", kind: 1, value: "12345678" }] }), holder);
+    const b = { ...a, accountId: 2, owner: "Example Two" };
+    expect(duplicateAccountNumberWarning(a, [a, b])).toMatch(/another owner/);
+    expect(duplicateAccountNumberWarning(b, [a, b])).toMatch(/another owner/);
+    expect(duplicateAccountNumberWarning(a, [a, { ...b, programCode: "other" }])).toBeUndefined();
+    expect(duplicateAccountNumberWarning(a, [a, { ...b, owner: a.owner }])).toBeUndefined();
   });
 });
